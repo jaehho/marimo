@@ -2666,6 +2666,7 @@ class Kernel:
                 )
                 continue
             resolved_requests[resolved_id] = resolved_value
+        ui_element_registry.client_values.update(request.ids_and_values)
         del request
 
         for object_id, value in resolved_requests.items():
@@ -2950,6 +2951,9 @@ class Kernel:
         execution_requests = {
             er.cell_id: er for er in request.execution_requests
         }
+        get_context().ui_element_registry.client_values.update(
+            request.set_ui_element_value_request.ids_and_values
+        )
         try:
             self._handle_markdown_cells_on_instantiate(execution_requests)
 

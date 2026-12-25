@@ -41,6 +41,7 @@ from marimo._messaging.notification import (
     StartupProgressNotification,
     StorageNamespacesNotification,
     UIElementMessageNotification,
+    UIElementResetNotification,
     VariablesNotification,
     VariableValue,
     VariableValuesNotification,
@@ -280,6 +281,21 @@ class SessionView:
 
     def _add_ui_value(self, name: str, value: Any) -> None:
         self.ui_values[name] = value
+
+    def _discard_ui_value(
+        self, notification: UIElementResetNotification
+    ) -> None:
+        """Forget a value the kernel discarded, but not one sent after it.
+
+        A client's value is recorded before the kernel applies it, so a
+        recorded value that differs from the discarded one is still on its
+        way to the kernel and is kept. Values are all there is to compare: if
+        a client changed the value away and back while the kernel was busy,
+        the value on its way equals the discarded one and is forgotten too.
+        """
+        object_id = notification.ui_element
+        if self.ui_values.get(object_id) == notification.discarded_value:
+            self.ui_values.pop(object_id, None)
 
     def _add_last_run_code(self, req: ExecuteCellCommand) -> None:
         cell = self.cell_notifications.get(req.cell_id)
@@ -601,6 +617,9 @@ class SessionView:
                 sql_metadata,
                 copy.deepcopy(sql_table_list_preview.tables),
             )
+
+        elif isinstance(notification, UIElementResetNotification):
+            self._discard_ui_value(notification)
 
         elif isinstance(notification, UIElementMessageNotification):
             # TODO: Consider reducing to a single message per element

@@ -58,6 +58,7 @@ from marimo._messaging.notification import (
     StartupLogsNotification,
     StartupProgressNotification,
     UIElementMessageNotification,
+    UIElementResetNotification,
     VariableDeclarationNotification,
     VariableRemoval,
     VariablesNotification,
@@ -353,6 +354,21 @@ def test_ui_values(session_view: SessionView) -> None:
         )
     )
     assert "test_ui3" in session_view.ui_values
+
+
+def test_reset_keeps_a_value_the_kernel_has_yet_to_apply(
+    session_view: SessionView,
+) -> None:
+    element_id = UIElementId("Hbol-0")
+    reset = UIElementResetNotification(
+        ui_element=element_id, discarded_value=1
+    )
+    for value, kept in ((1, {}), (2, {element_id: 2})):
+        session_view.add_control_request(
+            UpdateUIElementCommand.from_ids_and_values([(element_id, value)])
+        )
+        session_view.add_notification(reset)
+        assert session_view.ui_values == kept
 
 
 def test_model_open_stored(session_view: SessionView) -> None:

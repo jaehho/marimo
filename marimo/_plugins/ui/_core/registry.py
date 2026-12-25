@@ -5,6 +5,8 @@ import weakref
 from typing import TYPE_CHECKING, Any, TypeAlias, TypeVar
 
 from marimo._ast.app import _Namespace
+from marimo._messaging.notification import UIElementResetNotification
+from marimo._messaging.notification_utils import broadcast_notification
 from marimo._plugins.ui._core.ui_element import UIElement
 from marimo._runtime.context import get_context
 from marimo._runtime.context.types import ContextNotInitializedError
@@ -20,6 +22,9 @@ LensValue: TypeAlias = T | dict[str, "LensValue[T]"]
 
 class UIElementRegistry:
     def __init__(self) -> None:
+        # mapping from object id to the last value a client sent for it, until
+        # an element is constructed again under that id
+        self.client_values: dict[UIElementId, Any] = {}
         # mapping from object id to UIElement object that has that id
         self._objects: dict[UIElementId, weakref.ref[UIElement[Any, Any]]] = {}
         # mapping from object id to set of names that are bound to it
@@ -48,6 +53,16 @@ class UIElementRegistry:
             # reused before `delete` is called, bindings won't have been
             # cleaned up
             del self._bindings[object_id]
+
+    def discard_client_value(self, object_id: UIElementId) -> None:
+        """Report that a new element replaced the one a client had set."""
+        if object_id in self.client_values:
+            broadcast_notification(
+                UIElementResetNotification(
+                    ui_element=object_id,
+                    discarded_value=self.client_values.pop(object_id),
+                )
+            )
 
     def bound_names(self, object_id: UIElementId) -> Iterable[str]:
         if object_id not in self._bindings:

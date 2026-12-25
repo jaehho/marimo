@@ -11,11 +11,13 @@ import pytest
 from marimo import ui
 from marimo._plugins.ui._core.registry import UIElementRegistry
 from marimo._plugins.ui._core.ui_element import UIElement
+from marimo._runtime.commands import UpdateUIElementCommand
 from marimo._runtime.context import get_context
 from marimo._runtime.functions import EmptyArgs, Function
 from marimo._runtime.runtime import Kernel
+from marimo._session.state.session_view import SessionView
 from marimo._types.ids import UIElementId
-from tests.conftest import ExecReqProvider
+from tests.conftest import ExecReqProvider, MockedKernel
 
 
 @dataclass
@@ -51,6 +53,76 @@ async def test_cached_element_still_registered(
     # functools.cache. Make sure it's still registered!
     await k.run([construct_slider])
     assert get_context().ui_element_registry.get_object(s._id) == s
+
+
+@pytest.mark.parametrize(
+    ("code", "element", "value_after_rerun"),
+    [
+        ("s = mo.ui.slider(1, 10)", "s", 1),
+        ("s = cached_slider()", "s", 5),
+        ("s = mo.ui.array([mo.ui.slider(1, 10)])", "s[0]", 1),
+        ("s = (await app.embed({'n': next(ns)})).defs['inner']", "s", 1),
+    ],
+    ids=["rebuilt", "cached", "array child", "embedded app"],
+)
+async def test_session_keeps_values_the_kernel_holds(
+    mocked_kernel: MockedKernel,
+    exec_req: ExecReqProvider,
+    code: str,
+    element: str,
+    value_after_rerun: int,
+) -> None:
+    k = mocked_kernel.k
+    view = SessionView()
+    await k.run(
+        [
+            exec_req.get("import functools"),
+            exec_req.get("import marimo as mo"),
+            exec_req.get(
+                """
+                @functools.lru_cache
+                def cached_slider():
+                    return mo.ui.slider(1, 10)
+                """
+            ),
+            exec_req.get(
+                """
+                app = mo.App()
+
+                @app.cell
+                def _():
+                    import marimo as mo
+                    return (mo,)
+
+                @app.cell
+                def _():
+                    n = 0
+                    return (n,)
+
+                @app.cell
+                def _(mo, n):
+                    inner = mo.ui.slider(1, 10, label=str(n))
+                    return (inner,)
+                """
+            ),
+            exec_req.get("import itertools; ns = itertools.count()"),
+            (construct := exec_req.get(code)),
+        ]
+    )
+    command = UpdateUIElementCommand.from_ids_and_values(
+        [(eval(element, k.globals)._id, 5)]
+    )
+    view.add_control_request(command)
+    await k.set_ui_element_value(command, notify_frontend=False)
+
+    await k.run([construct])
+
+    for message in mocked_kernel.stream.messages:
+        view.add_raw_notification(message)
+    slider = eval(element, k.globals)
+    assert slider.value == value_after_rerun
+    # Without a recorded value, a page shows the element's initial one.
+    assert view.ui_values.get(slider._id, 1) == value_after_rerun
 
 
 def test_resolve_simple_noop(executing_kernel: Kernel) -> None:

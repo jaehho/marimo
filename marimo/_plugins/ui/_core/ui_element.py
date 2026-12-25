@@ -262,7 +262,7 @@ class UIElement(Html, Generic[S, T]):
                 )
             except KeyError:
                 # we weren't asked to override the UI element's value
-                pass
+                self._ctx.ui_element_registry.discard_client_value(self._id)
 
             for function in functions:
                 self._ctx.function_registry.register(
