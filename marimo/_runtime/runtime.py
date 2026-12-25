@@ -2666,7 +2666,8 @@ class Kernel:
                 )
                 continue
             resolved_requests[resolved_id] = resolved_value
-        ui_element_registry.client_values.update(request.ids_and_values)
+        if not notify_frontend:
+            ui_element_registry.client_values.update(request.ids_and_values)
         del request
 
         for object_id, value in resolved_requests.items():
@@ -2720,6 +2721,8 @@ class Kernel:
                 else:
                     updated_components.append(component)
                     if notify_frontend:
+                        ui_element_registry.discard_client_value(object_id)
+                        ui_element_registry.client_values[object_id] = value
                         broadcast_notification(
                             UIElementMessageNotification(
                                 ui_element=object_id,

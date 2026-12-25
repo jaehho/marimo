@@ -621,6 +621,17 @@ class SessionView:
         elif isinstance(notification, UIElementResetNotification):
             self._discard_ui_value(notification)
 
+        elif (
+            isinstance(notification, UIElementMessageNotification)
+            and notification.message.get("type") == "marimo-ui-value-update"
+        ):
+            # The kernel discards the value it replaces first, so a recorded
+            # value is a newer one that a client sent. The message itself is
+            # not replayed, since that would undo a later change.
+            self.ui_values.setdefault(
+                notification.ui_element, notification.message["value"]
+            )
+
         elif isinstance(notification, UIElementMessageNotification):
             # TODO: Consider reducing to a single message per element
             # (similar to ModelReplayState) instead of keeping the full

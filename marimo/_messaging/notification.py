@@ -222,13 +222,14 @@ class UIElementResetNotification(Notification, tag="ui-element-reset"):
     """Tells the session that a client's value no longer applies.
 
     Sent when an element is constructed again under an id whose value a
-    client had set. Not sent to clients.
+    client had set, and when the kernel sets another value. Not sent to
+    clients.
 
     Attributes:
         ui_element: UI element identifier.
-        discarded_value: The client's value, which the new element does not
-            have. The session may have recorded a newer value that the kernel
-            has yet to apply.
+        discarded_value: The value that the element no longer has. The
+            session may have recorded a newer value that the kernel has yet
+            to apply.
     """
 
     name: ClassVar[str] = "ui-element-reset"

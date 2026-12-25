@@ -22,8 +22,9 @@ LensValue: TypeAlias = T | dict[str, "LensValue[T]"]
 
 class UIElementRegistry:
     def __init__(self) -> None:
-        # mapping from object id to the last value a client sent for it, until
-        # an element is constructed again under that id
+        # mapping from object id to the last value that a client sent, or that
+        # the kernel sent to clients, until an element is constructed again
+        # under that id
         self.client_values: dict[UIElementId, Any] = {}
         # mapping from object id to UIElement object that has that id
         self._objects: dict[UIElementId, weakref.ref[UIElement[Any, Any]]] = {}
@@ -55,7 +56,7 @@ class UIElementRegistry:
             del self._bindings[object_id]
 
     def discard_client_value(self, object_id: UIElementId) -> None:
-        """Report that a new element replaced the one a client had set."""
+        """Report that the value recorded for an element no longer applies."""
         if object_id in self.client_values:
             broadcast_notification(
                 UIElementResetNotification(

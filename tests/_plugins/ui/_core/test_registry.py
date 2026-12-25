@@ -125,6 +125,52 @@ async def test_session_keeps_values_the_kernel_holds(
     assert view.ui_values.get(slider._id, 1) == value_after_rerun
 
 
+@pytest.mark.parametrize(
+    ("steps", "value"),
+    [
+        (["client 5", "rerun", "kernel 7"], 7),
+        (["client 5", "kernel 7", "rerun"], 1),
+        (["client 5", "kernel 7", "client 9"], 9),
+        (["client 5", "send 9", "kernel 7", "apply 9"], 9),
+    ],
+    ids=["after a rerun", "before a rerun", "before a client", "in flight"],
+)
+async def test_session_records_values_the_kernel_sets(
+    mocked_kernel: MockedKernel,
+    exec_req: ExecReqProvider,
+    steps: list[str],
+    value: int,
+) -> None:
+    k = mocked_kernel.k
+    view = SessionView()
+    await k.run([exec_req.get("import marimo as mo")])
+    construct = exec_req.get("s = mo.ui.slider(1, 10)")
+    await k.run([construct])
+    for step in steps:
+        action, _, number = step.partition(" ")
+        if action == "rerun":
+            await k.run([construct])
+        else:
+            command = UpdateUIElementCommand.from_ids_and_values(
+                [(k.globals["s"]._id, int(number))]
+            )
+            if action in ("client", "send"):
+                view.add_control_request(command)
+            if action != "send":
+                await k.set_ui_element_value(
+                    command, notify_frontend=action == "kernel"
+                )
+        for message in mocked_kernel.stream.messages:
+            view.add_raw_notification(message)
+        mocked_kernel.stream.messages.clear()
+
+    slider = k.globals["s"]
+    assert slider.value == value
+    assert view.ui_values.get(slider._id, 1) == value
+    # A replayed message would override the recorded value.
+    assert not view.ui_element_messages
+
+
 def test_resolve_simple_noop(executing_kernel: Kernel) -> None:
     del executing_kernel
     t = ui.text()
