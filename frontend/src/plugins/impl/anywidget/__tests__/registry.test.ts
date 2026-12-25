@@ -97,6 +97,27 @@ describe("WidgetRegistry models", () => {
     expect(controller.signal.aborted).toBe(false);
   });
 
+  it("styles a view that mounted before its model opened", () => {
+    const root = document.createElement("div").attachShadow({ mode: "open" });
+    const el = document.createElement("div");
+    root.append(el);
+    const controller = new AbortController();
+    void registry
+      .createView({ modelId: testId, el, signal: controller.signal })
+      .catch(() => undefined);
+
+    registry.setModel(
+      testId,
+      new Model<ModelState>(
+        { _css: ".late { color: red; }" },
+        createMockComm(),
+      ),
+    );
+
+    expect(root.querySelector("style")?.textContent).toContain("color: red");
+    controller.abort();
+  });
+
   it("should delete models", async () => {
     const model = new Model<ModelState>({ count: 0 }, createMockComm());
     registry.setModel(testId, model);

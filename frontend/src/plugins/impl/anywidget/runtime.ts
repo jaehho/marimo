@@ -109,18 +109,18 @@ export class WidgetRuntime {
       this.#modelTimeout = undefined;
     }
     this.#model.resolve(model);
-    const css = model.get("_css");
-    this.#css = typeof css === "string" ? css : "";
-    model.on(
-      "change:_css",
-      (value: unknown) => {
-        this.#css = typeof value === "string" ? value : "";
-        for (const mount of this.#styleMounts.values()) {
-          mount.update(this.#css);
-        }
-      },
-      { signal: this.#controller.signal },
-    );
+    // Views can mount before their model arrives.
+    this.#setCss(model.get("_css"));
+    model.on("change:_css", (value: unknown) => this.#setCss(value), {
+      signal: this.#controller.signal,
+    });
+  }
+
+  #setCss(value: unknown): void {
+    this.#css = typeof value === "string" ? value : "";
+    for (const mount of this.#styleMounts.values()) {
+      mount.update(this.#css);
+    }
   }
 
   public setSpec(spec: EsmSpec): void {
