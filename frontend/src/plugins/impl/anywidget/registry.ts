@@ -73,8 +73,9 @@ export class WidgetRegistry implements WidgetResolver {
 
   /**
    * Resolve the model for `key`, waiting for its `open` message if it
-   * hasn't arrived yet. Rejects after the registry timeout so a ref to
-   * a model that never opens fails loudly instead of hanging.
+   * hasn't arrived yet. Rejects once no model has opened for the registry
+   * timeout, or after several timeouts when others keep opening, so a ref
+   * to a model that never opens fails loudly instead of hanging.
    */
   public getModel(key: WidgetModelId): Promise<Model<ModelState>> {
     return this.#getOrCreateRuntime(key).getModel();
@@ -97,6 +98,11 @@ export class WidgetRegistry implements WidgetResolver {
     factory: (signal: AbortSignal) => Model<ModelState>,
   ): void {
     this.#getOrCreateRuntime(key).createModel(factory);
+    // A reloaded page receives the open messages one after another, which
+    // takes longer than the timeout when the models are large.
+    for (const runtime of this.#runtimes.values()) {
+      runtime.restartModelTimeout();
+    }
   }
 
   public setModel(key: WidgetModelId, model: Model<ModelState>): void {

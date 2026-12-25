@@ -8,6 +8,7 @@ import { createPlugin } from "@/plugins/core/builder";
 import type { IPluginProps } from "@/plugins/types";
 import { ErrorBanner } from "../common/error-banner";
 import { WIDGET_REGISTRY } from "./registry";
+import { ModelNotFoundError } from "./runtime";
 import { isWidgetModelId, type WidgetModelId } from "./types";
 
 /**
@@ -40,6 +41,23 @@ export const AnyWidgetPlugin = createPlugin<ModelIdRef>("marimo-anywidget")
   .renderer((props) => <AnyWidgetSlot {...props} />);
 
 /**
+ * Wait for a model that already timed out, for as long as the view exists.
+ */
+async function waitForModel(
+  modelId: WidgetModelId,
+  signal: AbortSignal,
+): Promise<void> {
+  while (!signal.aborted) {
+    try {
+      await WIDGET_REGISTRY.getModel(modelId);
+      return;
+    } catch {
+      // The registry forgot the model, on its timeout or a close message.
+    }
+  }
+}
+
+/**
  * React adapter for a runtime-owned view. React supplies only the render
  * target and its lifetime; the runtime owns models, generations, CSS,
  * composition, and hot reload.
@@ -59,13 +77,30 @@ const AnyWidgetSlot = (props: IPluginProps<ModelIdRef, Data>) => {
       return;
     }
     const controller = new AbortController();
+    const { signal } = controller;
+    const createView = () =>
+      WIDGET_REGISTRY.createView({ modelId, el, signal });
+    const mount = async (): Promise<void> => {
+      try {
+        await createView();
+      } catch (error) {
+        // A missing child is the parent widget's error to handle.
+        const isMissing =
+          error instanceof ModelNotFoundError && error.key === modelId;
+        if (!isMissing || signal.aborted) {
+          throw error;
+        }
+        setError(error);
+        await waitForModel(modelId, signal);
+        await createView();
+        if (!signal.aborted) {
+          setError(undefined);
+        }
+      }
+    };
     setError(undefined);
-    WIDGET_REGISTRY.createView({
-      modelId,
-      el,
-      signal: controller.signal,
-    }).catch((error) => {
-      if (!controller.signal.aborted) {
+    mount().catch((error) => {
+      if (!signal.aborted) {
         setError(error instanceof Error ? error : new Error(String(error)));
       }
     });

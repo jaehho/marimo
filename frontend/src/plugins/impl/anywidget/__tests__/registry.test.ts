@@ -97,6 +97,50 @@ describe("WidgetRegistry models", () => {
     expect(controller.signal.aborted).toBe(false);
   });
 
+  it("waits for a model for as long as other models keep opening", async () => {
+    vi.useFakeTimers();
+    try {
+      const settled = vi.fn();
+      const waiting = registry.getModel(testId).finally(settled);
+      const open = (id: WidgetModelId) =>
+        handleWidgetMessage(registry, {
+          model_id: id,
+          message: { method: "open", state: {}, buffer_paths: [], buffers: [] },
+        });
+
+      for (const id of ["first", "second", "third"]) {
+        await vi.advanceTimersByTimeAsync(40);
+        await open(asModelId(id));
+      }
+      expect(settled).not.toHaveBeenCalled();
+
+      await Promise.all([
+        expect(waiting).rejects.toThrow("Model not found"),
+        vi.advanceTimersByTimeAsync(50),
+      ]);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("gives up on a missing model while others open forever", async () => {
+    vi.useFakeTimers();
+    try {
+      const settled = vi.fn();
+      registry.getModel(testId).catch(settled);
+      for (let i = 0; i < 20; i++) {
+        await vi.advanceTimersByTimeAsync(40);
+        await handleWidgetMessage(registry, {
+          model_id: asModelId(`refresh-${i}`),
+          message: { method: "open", state: {}, buffer_paths: [], buffers: [] },
+        });
+      }
+      expect(settled).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it("styles a view that mounted before its model opened", () => {
     const root = document.createElement("div").attachShadow({ mode: "open" });
     const el = document.createElement("div");

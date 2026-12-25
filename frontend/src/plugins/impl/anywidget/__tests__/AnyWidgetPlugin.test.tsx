@@ -13,6 +13,7 @@ import {
 } from "vitest";
 import { islandsPendingInitialRunsAtom } from "@/core/islands/state";
 import type { IPluginProps } from "@/plugins/types";
+import { Logger } from "@/utils/Logger";
 import { visibleForTesting } from "../AnyWidgetPlugin";
 import { Model } from "../model";
 import { WIDGET_REGISTRY } from "../registry";
@@ -176,6 +177,40 @@ describe("AnyWidgetSlot", () => {
     await waitFor(() => {
       expect(container.textContent).toContain("import failed");
     });
+  });
+
+  it("waits behind one missing-model error until the model arrives", async () => {
+    const lateId = asModelId(`slot-test-${nextId}-late`);
+    const logError = vi.spyOn(Logger, "error").mockReturnValue(undefined);
+    const createView = vi.spyOn(WIDGET_REGISTRY, "createView");
+    vi.useFakeTimers();
+    try {
+      const { container } = render(<AnyWidgetSlot {...props(lateId)} />);
+      await act(() => vi.advanceTimersByTimeAsync(10_000));
+      expect(container.textContent).toContain("Model not found");
+
+      const { signal } = createView.mock.calls[0][0];
+      const listen = vi.spyOn(signal, "addEventListener");
+      const logged = logError.mock.calls.length;
+      await act(() => vi.advanceTimersByTimeAsync(55_000));
+      expect(logError).toHaveBeenCalledTimes(logged);
+      expect(listen).not.toHaveBeenCalled();
+
+      WIDGET_REGISTRY.delete(lateId); // a close message
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(container.textContent).toContain("Model not found");
+
+      WIDGET_REGISTRY.setSpec(lateId, SPEC);
+      WIDGET_REGISTRY.setModel(lateId, createMockModel());
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      expect(mockWidget.render).toHaveBeenCalledTimes(1);
+      expect(container.textContent).not.toContain("Model not found");
+    } finally {
+      vi.useRealTimers();
+      createView.mockRestore();
+      logError.mockRestore();
+      WIDGET_REGISTRY.delete(lateId);
+    }
   });
 
   it("shows an error banner when render fails", async () => {

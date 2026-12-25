@@ -37,6 +37,19 @@ interface WidgetRuntimeOptions {
 
 type StyleRoot = Document | ShadowRoot;
 
+/** How many timeouts a model is waited for while other models open. */
+const MAX_TIMEOUTS_PER_WAIT = 6;
+
+export class ModelNotFoundError extends Error {
+  public readonly key: WidgetModelId;
+
+  public constructor(key: WidgetModelId) {
+    super(`Model not found for key: ${key}`);
+    this.name = "ModelNotFoundError";
+    this.key = key;
+  }
+}
+
 /**
  * The complete browser-side lifetime of one widget model.
  *
@@ -55,6 +68,7 @@ export class WidgetRuntime {
   readonly #views = new Set<RuntimeView>();
   readonly #styleMounts = new Map<StyleRoot, StyleMount>();
   #modelTimeout: ReturnType<typeof setTimeout> | undefined;
+  #modelDeadline = 0;
   #esmSpec: EsmSpec | undefined;
   #generation: Generation | undefined;
   #generationCleanup = Promise.resolve();
@@ -70,17 +84,34 @@ export class WidgetRuntime {
 
   public getModel(): Promise<Model<ModelState>> {
     if (this.#model.status === "pending" && !this.#modelTimeout) {
-      this.#modelTimeout = setTimeout(() => {
-        if (this.#model.status === "pending") {
-          this.#modelTimeout = undefined;
-          this.#model.reject(
-            new Error(`Model not found for key: ${this.#key}`),
-          );
-          this.#onModelTimeout();
-        }
-      }, this.#timeout);
+      this.#modelDeadline = Date.now() + MAX_TIMEOUTS_PER_WAIT * this.#timeout;
+      this.#startModelTimeout();
     }
     return this.#model.promise;
+  }
+
+  /**
+   * Give callers that already wait for the model the full timeout again,
+   * up to the wait's deadline.
+   */
+  public restartModelTimeout(): void {
+    if (this.#modelTimeout) {
+      clearTimeout(this.#modelTimeout);
+      this.#startModelTimeout();
+    }
+  }
+
+  #startModelTimeout(): void {
+    this.#modelTimeout = setTimeout(
+      () => {
+        if (this.#model.status === "pending") {
+          this.#modelTimeout = undefined;
+          this.#model.reject(new ModelNotFoundError(this.#key));
+          this.#onModelTimeout();
+        }
+      },
+      Math.min(this.#timeout, this.#modelDeadline - Date.now()),
+    );
   }
 
   public getModelSync(): Model<ModelState> | undefined {
